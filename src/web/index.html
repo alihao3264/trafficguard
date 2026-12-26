@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>流量卫士 · TrafficGuard</title>
+<script>window.__TG_BASE='';</script>
+<style>
+:root{
+  --bg:#f4f6f9; --panel:#ffffff; --panel2:#f7f9fc; --line:#e6e9ef;
+  --text:#1f2329; --muted:#7b8797; --accent:#1677ff; --accent2:#00a870;
+  --warn:#d97706; --danger:#e5484d; --ok:#00a870;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--accent)}
+header{padding:16px 24px;display:flex;flex-wrap:wrap;align-items:center;gap:12px;border-bottom:1px solid var(--line);background:#ffffff}
+header h1{font-size:18px;margin:0;font-weight:600;letter-spacing:.3px;white-space:nowrap;color:#1f2329}
+header h1 .en{font-weight:400;color:var(--muted);font-size:12px;letter-spacing:.2px}
+header .sub{color:var(--muted);font-size:12px}
+header .sub b{color:var(--text);font-weight:500}
+.badge{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;border:1px solid var(--line);color:var(--muted);background:#fafbfc;vertical-align:1px}
+.badge.ok{color:var(--ok);border-color:rgba(0,168,112,.35);background:rgba(0,168,112,.06)}
+.badge.warn{color:var(--warn);border-color:rgba(217,119,6,.35);background:rgba(217,119,6,.06)}
+.badge.err{color:var(--danger);border-color:rgba(229,72,77,.35);background:rgba(229,72,77,.06)}
+.badge.blue{color:var(--accent);border-color:rgba(22,119,255,.35);background:rgba(22,119,255,.06)}
+nav{display:flex;gap:4px;padding:0 24px;border-bottom:1px solid var(--line);background:#ffffff}
+nav button{background:transparent;border:0;color:var(--muted);padding:12px 16px;font-size:14px;cursor:pointer;border-bottom:2px solid transparent;border-radius:0}
+nav button:hover{color:var(--text);background:#f7f9fc}
+nav button.active{color:var(--accent);border-bottom-color:var(--accent);font-weight:500}
+main{padding:18px 24px 60px;max-width:1180px}
+.grid{display:grid;gap:14px}
+.g2{grid-template-columns:repeat(2,1fr)}
+.g3{grid-template-columns:repeat(3,1fr)}
+.g4{grid-template-columns:repeat(4,1fr)}
+@media(max-width:860px){.g2,.g4{grid-template-columns:1fr 1fr}.g3{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;box-shadow:0 1px 2px rgba(16,24,40,.04)}
+.stat .label{color:var(--muted);font-size:12px}
+.stat .label .hint{color:#9aa5b1;font-weight:400;margin-left:4px}
+.stat .val{font-size:24px;font-weight:650;margin-top:4px;font-variant-numeric:tabular-nums;color:var(--text)}
+.stat .val.up{color:var(--accent)}
+.stat .val.down{color:var(--accent2)}
+.stat .val.proxy{color:#7a5af8}
+.stat .sub{color:var(--muted);font-size:12px;margin-top:4px;font-variant-numeric:tabular-nums}
+.acct-name{font-weight:500;color:var(--text)}
+.subtag{display:inline-block;margin-top:5px;padding:2px 8px;border-radius:6px;background:#f2f6ff;color:#3b6fd4;font-size:12px;line-height:1.5}
+.subtag.gray{background:#f5f6f8;color:var(--muted)}
+h3{font-size:14px;margin:0 0 10px;color:#4b5563;font-weight:600;letter-spacing:.2px}
+h3 .hint{color:var(--muted);font-size:12px;font-weight:400;margin-left:4px}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;font-weight:500;color:var(--muted);font-size:12px;padding:8px 8px;border-bottom:1px solid var(--line)}
+td{padding:9px 8px;border-bottom:1px solid #f0f2f5;font-variant-numeric:tabular-nums;vertical-align:top}
+tr:last-child td{border-bottom:0}
+td.num,th.num{text-align:right}
+.bar{height:4px;background:#edf0f5;border-radius:3px;overflow:hidden;margin-top:5px}
+.bar>i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),#5aa9ff);border-radius:3px}
+.empty{color:var(--muted);text-align:center;padding:18px 0;font-size:13px}
+.tabs-line{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+button.btn{background:var(--accent);color:#ffffff;border:0;border-radius:8px;padding:8px 15px;font-size:13px;font-weight:500;cursor:pointer}
+button.btn:hover{background:#0f6ae8}
+button.btn[disabled]{opacity:.6;cursor:default}
+button.ghost{background:#ffffff;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 13px;font-size:13px;cursor:pointer}
+button.ghost:hover{border-color:var(--accent);color:var(--accent)}
+button.ghost.on{background:rgba(22,119,255,.08);border-color:var(--accent);color:var(--accent);font-weight:500}
+button.danger{background:#ffffff;color:var(--danger);border:1px solid rgba(229,72,77,.35);border-radius:8px;padding:7px 13px;font-size:13px;cursor:pointer}
+button.danger:hover{background:rgba(229,72,77,.08)}
+form .row{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:12px}
+@media(max-width:860px){form .row{grid-template-columns:1fr}}
+label.f{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+label.f .hint{color:#9aa5b1;font-weight:400}
+input,select{width:100%;background:#ffffff;border:1px solid #d9dee7;border-radius:8px;color:var(--text);padding:8px 10px;font-size:13px;outline:none}
+input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 2px rgba(22,119,255,.12)}
+.rule{display:grid;grid-template-columns:1.2fr 1fr auto;gap:14px;align-items:center;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--panel);margin-bottom:10px;box-shadow:0 1px 2px rgba(16,24,40,.03)}
+@media(max-width:860px){.rule{grid-template-columns:1fr}}
+.rule .name{font-weight:600;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.rule .meta{color:var(--muted);font-size:12px;margin-top:3px}
+.rule .used{font-variant-numeric:tabular-nums;font-size:13px}
+.rule .ops{display:flex;gap:8px;justify-content:flex-end}
+pre{background:#f7f9fc;border:1px solid var(--line);border-radius:10px;padding:12px;overflow:auto;font-size:12px;line-height:1.5;color:#374151;max-height:560px;white-space:pre-wrap;word-break:break-all}
+.alert{border:1px solid rgba(217,119,6,.35);background:rgba(217,119,6,.07);color:#92580a;border-radius:10px;padding:10px 12px;font-size:13px;margin-bottom:12px}
+.alert.err{border-color:rgba(229,72,77,.4);background:rgba(229,72,77,.06);color:#b42318}
+.alert.ok{border-color:rgba(0,168,112,.35);background:rgba(0,168,112,.06);color:#0b6b4f}
+.alert ul{margin:4px 0 0;padding-left:18px}
+.hidden{display:none !important}
+.off{opacity:.55}
+.eff{font-size:12px;color:var(--muted)}
+.eff.over{color:var(--warn)}
+.eff.block{color:var(--danger)}
+.mono{font-family:ui-monospace,Consolas,monospace}
+.name-sub{color:var(--muted);font-size:12px;font-weight:400}
+#toast{position:fixed;right:22px;bottom:22px;max-width:420px;z-index:9;display:flex;flex-direction:column;gap:8px}
+#toast .t{background:#ffffff;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:10px;padding:10px 14px;font-size:13px;color:var(--text);box-shadow:0 8px 24px rgba(16,24,40,.12)}
+#toast .t.err{border-left-color:var(--danger)}
+</style>
+</head>
+<body>
+<header>
+  <h1>🛡️ 流量卫士 <span class="en">TrafficGuard</span></h1>
+  <span class="sub" id="hostInfo">加载中…</span>
+  <span style="flex:1"></span>
+  <span id="capBadges"></span>
+</header>
+<nav>
+  <button data-tab="rt" class="active">实时监控</button>
+  <button data-tab="usage">用量统计</button>
+  <button data-tab="rules">限速与额度</button>
+  <button data-tab="diag">环境诊断</button>
+</nav>
+<main>
+
+<!-- 实时 -->
+<section id="tab-rt">
+  <div class="grid g4" style="margin-bottom:14px">
+    <div class="card stat"><div class="label">当前上传速率</div><div class="val up" id="rtTotUp">–</div></div>
+    <div class="card stat"><div class="label">当前下载速率</div><div class="val down" id="rtTotDown">–</div></div>
+    <div class="card stat"><div class="label">活跃账号 / 通道</div><div class="val" id="rtUsersN">–</div></div>
+    <div class="card stat"><div class="label">活跃程序</div><div class="val" id="rtProgsN">–</div></div>
+  </div>
+  <div id="rtWarn"></div>
+  <div class="grid g2">
+    <div class="card">
+      <h3>按账号 / 通道实时速率 <span class="hint">单账号环境已将网页服务通道（Nginx 反代）流量并入账号</span></h3>
+      <table><thead><tr><th>账号 / 通道</th><th class="num">上传</th><th class="num">下载</th></tr></thead><tbody id="rtUsers"></tbody></table>
+      <div class="empty" id="rtUsersEmpty">当前没有活跃连接</div>
+    </div>
+    <div class="card">
+      <h3>按程序实时速率</h3>
+      <table><thead><tr><th>程序</th><th class="num">上传</th><th class="num">下载</th></tr></thead><tbody id="rtProgs"></tbody></table>
+      <div class="empty" id="rtProgsEmpty">当前没有活跃连接</div>
+    </div>
+  </div>
+</section>
+
+<!-- 用量 -->
+<section id="tab-usage" class="hidden">
+  <div class="tabs-line">
+    <button class="ghost on" data-range="today">今天</button>
+    <button class="ghost" data-range="yesterday">昨天</button>
+    <button class="ghost" data-range="7d">近 7 天</button>
+    <button class="ghost" data-range="30d">近 30 天</button>
+    <button class="ghost" data-range="month">本月</button>
+    <span style="flex:1"></span>
+    <span class="sub" id="usageRangeLabel" style="color:var(--muted);font-size:12px;align-self:center"></span>
+  </div>
+  <div class="grid g3" style="margin-bottom:14px">
+    <div class="card stat"><div class="label">区间上传合计</div><div class="val up" id="usageTotUp">–</div></div>
+    <div class="card stat"><div class="label">区间下载合计</div><div class="val down" id="usageTotDown">–</div></div>
+    <div class="card stat"><div class="label">网页 / 手机 App 反代流量 <span class="hint" id="usageProxyOwner"></span></div><div class="val proxy" id="usageProxyTot">–</div><div class="sub" id="usageProxySub">–</div><div class="sub" style="margin-top:6px">归属账号 <select id="usageProxySelect" style="width:auto;display:inline-block;margin-left:4px;padding:2px 6px;font-size:12px"></select></div></div>
+  </div>
+  <div class="card" style="margin-bottom:14px">
+    <h3><span id="usageUsersTitle">按账号 / 通道用量</span> <span class="hint" id="usageUsersHint">含网页服务通道（Nginx 反向代理）等系统服务通道</span></h3>
+    <table><thead><tr><th>账号 / 通道</th><th class="num">上传</th><th class="num">下载</th><th class="num">合计</th></tr></thead><tbody id="usageUsers"></tbody></table>
+    <div class="empty hidden" id="usageUsersEmpty">该时段没有数据</div>
+  </div>
+  <div class="card">
+    <h3>按程序用量</h3>
+    <table><thead><tr><th>程序</th><th class="num">上传</th><th class="num">下载</th><th class="num">合计</th></tr></thead><tbody id="usageProgs"></tbody></table>
+    <div class="empty hidden" id="usageProgsEmpty">该时段没有数据</div>
+  </div>
+  <p class="eff" style="margin-top:10px">说明：手机 App / 网页访问 NAS 时由 Nginx 反向代理转发，连接在系统层只属于 www-data，无法直接区分具体登录账号，因此统一计入顶部卡片所选的归属账号（默认主账号，可在「归属账号」下拉里切换），列表里以「含网页反代」标出；该账号的规则额度和限速也会一并计入反代流量。容器网桥转发、VPN 隧道等无法归属到具体进程的流量归到「未识别流量」。</p>
+</section>
+
+<!-- 规则 -->
+<section id="tab-rules" class="hidden">
+  <div id="ruleWarn"></div>
+  <div class="card" style="margin-bottom:16px">
+    <h3>新建 / 编辑规则（上传限速 + 月上传额度）</h3>
+    <form id="ruleForm">
+      <input type="hidden" id="fId">
+      <div class="row">
+        <div>
+          <label class="f">限制对象</label>
+          <select id="fType">
+            <option value="user">飞牛账号（该账号所有程序）</option>
+            <option value="app">应用账号 / 系统服务通道（迅雷、网页反代等，按 uid 精准限速）</option>
+            <option value="program">单个程序（按进程名，如 qBittorrent）</option>
+          </select>
+        </div>
+        <div>
+          <label class="f">目标<b id="targetKind"></b></label>
+          <select id="fUser"></select>
+          <select id="fApp" class="hidden"></select>
+          <select id="fProg"></select>
+          <input id="fProgManual" class="hidden" style="margin-top:6px" placeholder="输入程序关键字，如 xunlei（保存时自动对齐到实际进程名）">
+        </div>
+        <div>
+          <label class="f">上传限速 <span class="hint">kbps，0 表示不限速；1024 = 1 Mbps</span></label>
+          <input type="number" id="fRate" min="0" step="10" placeholder="例如 5120 即 5 Mbps">
+        </div>
+      </div>
+      <div id="proxyWrap" class="alert ok" style="margin-bottom:12px;display:flex;gap:9px;align-items:flex-start">
+        <input type="checkbox" id="fProxy" style="width:auto;margin:2px 0 0;flex:none">
+        <label for="fProxy" style="font-size:13px;cursor:pointer;line-height:1.5;font-weight:400">同时包含网页反代通道（Nginx）流量
+          <span class="eff" style="display:block;margin-top:2px">手机 App、网页端经 Nginx 反向代理访问的流量在系统里属于 www-data（网页服务通道）。勾选后，这部分上传流量一并计入本账号的月额度，上传限速和超额断网也会同时作用于 Nginx 反代通道。</span>
+        </label>
+      </div>
+      <div class="row">
+        <div>
+          <label class="f">月上传额度 <span class="hint">GB，0 表示不限额</span></label>
+          <input type="number" id="fQuota" min="0" step="0.1" placeholder="例如 300">
+        </div>
+        <div>
+          <label class="f">超额后动作</label>
+          <select id="fOverAction">
+            <option value="throttle">降速为低速（推荐）</option>
+            <option value="block">断网（禁止该目标联网）</option>
+          </select>
+        </div>
+        <div>
+          <label class="f">超额后限速 <span class="hint">kbps</span></label>
+          <input type="number" id="fOverKbps" min="1" step="1" value="128">
+        </div>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <button type="submit" class="btn" id="btnSave">保存并立即生效</button>
+        <button type="button" class="ghost" id="btnReset">清空表单</button>
+        <span class="eff" id="formHint"></span>
+      </div>
+    </form>
+  </div>
+  <h3 style="margin-left:4px">已配置规则</h3>
+  <div id="ruleList"></div>
+  <div class="empty" id="ruleEmpty">还没有规则。建议先给迅雷、qBittorrent 这类上传大户设一个上传限速或月额度。</div>
+</section>
+
+<!-- 诊断 -->
+<section id="tab-diag" class="hidden">
+  <div class="tabs-line">
+    <button class="btn" id="btnDiag">刷新诊断信息</button>
+    <button class="danger" id="btnCleanup">清除当前生效的限速（tc / nft / cgroup）</button>
+    <span class="eff" style="align-self:center">只清除当前已下发的限速，已保存的规则会在下一轮巡检自动重新生效</span>
+  </div>
+  <pre id="diagBox">点击「刷新诊断信息」加载环境状态…</pre>
+</section>
+
+</main>
+<div id="toast"></div>
+<script>
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+let META = null;
+let CUR_RANGE = 'today';
+let CUR_TAB = 'rt';
+let PROG_OPT_SIG = '';
+
+function fmtBytes(n){
+  n = Number(n)||0;
+  if(n < 1024) return n + ' B';
+  const u = ['KB','MB','GB','TB'];
+  let i = -1;
+  do { n /= 1024; i++; } while(n >= 1024 && i < u.length-1);
+  return n.toFixed(n >= 100 ? 0 : (n >= 10 ? 1 : 2)) + ' ' + u[i];
+}
+function fmtRate(bps){
+  bps = Number(bps)||0;
+  if(bps < 1024) return bps.toFixed(0) + ' B/s';
+  if(bps < 1024*1024) return (bps/1024).toFixed(1) + ' KB/s';
+  return (bps/1024/1024).toFixed(2) + ' MB/s';
+}
+function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function toast(msg, isErr){
+  const box = $('#toast');
+  const el = document.createElement('div');
+  el.className = 't' + (isErr ? ' err' : '');
+  el.textContent = msg;
+  box.appendChild(el);
+  setTimeout(() => el.remove(), isErr ? 6000 : 3000);
+}
+async function api(path, opt){
+  const o = Object.assign({}, opt || {});
+  const ctl = new AbortController();
+  o.signal = ctl.signal;
+  const timer = setTimeout(() => ctl.abort(), 12000);
+  try{
+    const r = await fetch((window.__TG_BASE || '') + path, o);
+    const ct = r.headers.get('content-type') || '';
+    if(ct.includes('json')) return await r.json();
+    return await r.text();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// 程序/账号 友好显示
+function progLabelOf(key){
+  const p = ((META && META.programs) || []).find(x => x.key === key || x.name === key);
+  return (p && p.label) || '';
+}
+function progCell(key, label){
+  const l = (label !== undefined && label !== null && label !== '') ? label : progLabelOf(key);
+  return l ? `<b>${esc(l)}</b> <span class="name-sub mono">${esc(key)}</span>` : `<span class="mono">${esc(key)}</span>`;
+}
+function roleOf(uid){
+  const u = [...((META && META.users) || []), ...((META && META.apps) || [])].find(x => x.uid === uid);
+  return (u && u.role) || (uid === 0 ? '系统管理员' : (uid < 1000 ? '系统账号' : '用户'));
+}
+
+// ---------- tabs ----------
+$$('nav button').forEach(b => b.onclick = () => {
+  CUR_TAB = b.dataset.tab;
+  $$('nav button').forEach(x => x.classList.toggle('active', x === b));
+  ['rt','usage','rules','diag'].forEach(t => $('#tab-'+t).classList.toggle('hidden', t !== CUR_TAB));
+  if(CUR_TAB === 'rt') loadRealtime();
+  if(CUR_TAB === 'usage') loadUsage();
+  if(CUR_TAB === 'rules') loadMeta(true);
+  if(CUR_TAB === 'diag') loadDiag();
+});
+
+// ---------- meta ----------
+function renderProgramOptions(){
+  const progs = (META && META.programs) || [];
+  const sel = $('#fProg');
+  const cur = sel.value;
+  const sig = progs.map(p => `${p.key}|${p.label}|${p.running?1:0}|${p.up}|${p.down}|${p.active?1:0}|${p.in_cgroup?1:0}`).join(';');
+  if(sig === PROG_OPT_SIG && sel.options.length) return;
+  PROG_OPT_SIG = sig;
+  const optHtml = p => {
+    const title = p.label ? `${p.label}（${p.key}）` : p.key;
+    const tags = [];
+    if(p.active) tags.push('实时有流量');
+    if(p.running) tags.push(p.pids ? p.pids + ' 个进程' : '运行中');
+    if(p.in_cgroup) tags.push('已限速');
+    if((p.up + p.down) > 0) tags.push('24h 上传 ' + fmtBytes(p.up));
+    return `<option value="${esc(p.key)}">${esc(title)}${tags.length ? ' · ' + esc(tags.join(' · ')) : ''}</option>`;
+  };
+  const busy = progs.filter(p => (p.up + p.down) > 0 || p.active);
+  const idle = progs.filter(p => !((p.up + p.down) > 0 || p.active));
+  let html = '';
+  if(busy.length) html += `<optgroup label="近期有流量的程序">${busy.map(optHtml).join('')}</optgroup>`;
+  if(idle.length) html += `<optgroup label="其他运行中的程序">${idle.map(optHtml).join('')}</optgroup>`;
+  html += '<option value="__manual__">✎ 手动输入关键字…</option>';
+  sel.innerHTML = html;
+  if(cur && Array.from(sel.options).some(o => o.value === cur)) sel.value = cur;
+}
+
+async function loadMeta(rebuild){
+  try{
+    META = await api('/api/meta');
+  }catch(e){ $('#hostInfo').textContent = '无法连接服务，请刷新重试'; return; }
+  const caps = META.caps || {};
+  const ips = (META.ips||[]).join('、') || '未知';
+  $('#hostInfo').innerHTML = `设备 <b>${esc(META.host||'')}</b> · 监控网卡 <b>${esc(META.iface||'?')}</b> · 内网 IP <b>${esc(ips)}</b> · 版本 <b>v${esc(META.version||'')}</b>`;
+  const badges = [];
+  badges.push(`<span class="badge ${caps.tc?'ok':'warn'}" title="tc（HTB）负责上传限速">tc ${caps.tc?'✓':'缺失'}</span>`);
+  badges.push(`<span class="badge ${caps.nft?'ok':'warn'}" title="nftables 负责打标与断网">nft ${caps.nft?'✓':'缺失'}</span>`);
+  badges.push(`<span class="badge ${caps.cgroup_v2?'ok':'warn'}" title="cgroup v2 负责程序级归属">cgroup ${caps.cgroup_v2?'✓':'缺失'}</span>`);
+  badges.push(`<span class="badge ${caps.root?'ok':'err'}">${caps.root?'root 运行':'非 root'}</span>`);
+  $('#capBadges').innerHTML = badges.join(' ');
+
+  // 账号下拉
+  const su = $('#fUser');
+  const prev = su.value;
+  su.innerHTML = (META.users||[]).map(u => `<option value="${u.uid}">${esc(u.name)}（${esc(u.role||'账号')}，uid ${u.uid}）${u.online?' · 近期有流量':''}</option>`).join('');
+  if(prev) su.value = prev;
+
+  // 反代归属账号下拉（用量统计页）
+  const sp = $('#usageProxySelect');
+  if(sp){
+    const cur = String(META.proxy_owner_uid || 0);
+    sp.innerHTML = (META.users||[]).map(u => `<option value="${u.uid}">${esc(u.name)}（uid ${u.uid}）</option>`).join('');
+    if(cur && Array.from(sp.options).some(o => o.value === cur)) sp.value = cur;
+    sp.onchange = async () => {
+      try{
+        const res = await api('/api/proxy_owner', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({uid: Number(sp.value)})});
+        if(res && res.ok === false){ alert('保存失败：' + (res.error || '未知错误')); }
+      }catch(e){ alert('保存失败：' + (e.message || e)); }
+      await loadMeta(true); loadUsage(); loadRealtime();
+    };
+  }
+
+  // 应用账号下拉（迅雷、网页反代等非 root 系统账号，按 skuid 直接限速）
+  const sa = $('#fApp');
+  const prevA = sa.value;
+  sa.innerHTML = (META.apps||[]).map(x => `<option value="${x.uid}">${esc(x.name)}（${esc(x.role||'应用账号')}，uid ${x.uid}）</option>`).join('');
+  if(prevA) sa.value = prevA;
+
+  // 程序下拉（仅清单变化时重建）
+  renderProgramOptions();
+  syncProgManual();
+
+  // 引擎提示
+  const errs = (META.enforce && META.enforce.errors) || [];
+  const warnHtml = errs.length ? `<div class="alert err"><b>限速引擎提示：</b><ul>${errs.map(e=>`<li>${esc(e)}</li>`).join('')}</ul></div>` : '';
+  $('#ruleWarn').innerHTML = warnHtml;
+  $('#rtWarn').innerHTML = warnHtml;
+
+  renderRules();
+  renderFormHint();
+}
+
+function renderFormHint(){
+  if(!META) return;
+  const caps = META.caps || {};
+  const hints = [];
+  if(!caps.tc || !caps.nft) hints.push('当前环境缺少 tc 或 nft，限速/断网不会生效，仅做统计。');
+  hints.push('规则按上传方向限速；程序级规则会把同一程序的所有进程统一纳入限速，之后新启动的同名进程也会自动纳管。');
+  $('#formHint').textContent = hints.join(' ');
+}
+
+function renderRules(){
+  const rules = (META && META.rules) || [];
+  $('#ruleEmpty').classList.toggle('hidden', rules.length > 0);
+  $('#ruleList').innerHTML = rules.map(r => {
+    const used = Number(r.used_bytes)||0;
+    const quota = (Number(r.quota_gb)||0) * 1024*1024*1024;
+    const pct = quota > 0 ? Math.min(100, used/quota*100) : 0;
+    let eff = '';
+    if(!r.enabled) eff = `<span class="eff">已停用</span>`;
+    else if(r.effective_blocked) eff = `<span class="eff block">已超额 → 断网中</span>`;
+    else if(r.over) eff = `<span class="eff over">已超额 → 限速 ${r.effective_rate} kbps</span>`;
+    else if(r.effective_rate > 0) eff = `<span class="eff">生效中 · 上传限速 ${r.effective_rate} kbps</span>`;
+    else if(!(r.up_kbps>0) && !(r.quota_gb>0)) eff = `<span class="eff over">未设限速与额度，规则不会生效</span>`;
+    else eff = `<span class="eff">生效中 · 仅记录额度，不限速</span>`;
+    const isUser = r.type === 'user';
+    const isApp = r.type === 'app';
+    const title = isUser ? `${esc(r.name || ('uid '+r.target))}` : (isApp ? `${esc(r.name || ('应用账号 uid '+r.target))}` : (progLabelOf(r.target) || r.name || r.target));
+    const sub = isUser
+      ? `账号 · ${esc(roleOf(Number(r.target)))} · uid ${esc(r.target)}${r.include_proxy?' · 已包含网页反代通道':''}`
+      : (isApp ? `应用账号 / 通道 · ${esc(roleOf(Number(r.target)))} · uid ${esc(r.target)}` : `程序 / 通道 · <span class="mono">${esc(r.target)}</span>`);
+    const rateTxt = r.up_kbps>0 ? `限速 ${r.up_kbps} kbps` : '不限速';
+    const quotaTxtCfg = r.quota_gb>0 ? `月额度 ${r.quota_gb} GB` : '月额度不限';
+    const overTxt = r.over_action==='block' ? '超额断网' : `超额降速至 ${r.over_kbps} kbps`;
+    const proxyPart = (isUser && r.include_proxy && Number(r.used_proxy)>0) ? `（其中网页反代 ${fmtBytes(r.used_proxy)}）` : '';
+    const usageTxt = (quota > 0 ? `本月已用 ${fmtBytes(used)} / ${r.quota_gb} GB` : `本月已用 ${fmtBytes(used)}`) + proxyPart;
+    const badge = isUser ? '账号' : (isApp ? '应用通道' : (r.target==='nginx'?'反代通道':'程序'));
+    return `<div class="rule ${r.enabled?'':'off'}">
+      <div>
+        <div class="name">${esc(title)} <span class="badge ${isUser?'blue':''}">${badge}</span></div>
+        <div class="meta">${sub}</div>
+        <div class="meta">${rateTxt} · ${quotaTxtCfg} · ${overTxt}</div>
+      </div>
+      <div>
+        <div class="used">${usageTxt}</div>
+        ${quota>0?`<div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div>`:''}
+        <div style="margin-top:4px">${eff}</div>
+      </div>
+      <div class="ops">
+        <button class="ghost" onclick="editRule('${r.id}')">编辑</button>
+        <button class="ghost" onclick="toggleRule('${r.id}',${r.enabled?'false':'true'})">${r.enabled?'停用':'启用'}</button>
+        <button class="danger" onclick="delRule('${r.id}')">删除</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function syncProgManual(){
+  const isManual = $('#fProg').value === '__manual__';
+  $('#fProgManual').classList.toggle('hidden', !isManual);
+  if(!isManual) $('#fProgManual').value = '';
+}
+
+function editRule(id){
+  const r = (META.rules||[]).find(x => x.id === id);
+  if(!r) return;
+  $('#fId').value = r.id;
+  $('#fType').value = r.type;
+  onTypeChange();
+  if(r.type === 'user'){
+    const su = $('#fUser');
+    if(!Array.from(su.options).some(o => o.value === String(r.target))) su.add(new Option('uid ' + r.target, r.target));
+    su.value = String(r.target);
+  } else if(r.type === 'app'){
+    const sa = $('#fApp');
+    if(!Array.from(sa.options).some(o => o.value === String(r.target))) sa.add(new Option((r.name||'应用账号') + '（uid ' + r.target + '）', r.target));
+    sa.value = String(r.target);
+  } else {
+    const sp = $('#fProg');
+    if(!Array.from(sp.options).some(o => o.value === r.target)) sp.add(new Option(r.target + '（当前未运行）', r.target));
+    sp.value = r.target;
+    syncProgManual();
+  }
+  $('#fRate').value = r.up_kbps || '';
+  $('#fQuota').value = r.quota_gb || '';
+  $('#fOverAction').value = r.over_action;
+  $('#fOverKbps').value = r.over_kbps || 128;
+  $('#fProxy').checked = !!r.include_proxy;
+  toast('正在编辑规则：' + (r.type==='user' || r.type==='app' ? (r.name||r.target) : (progLabelOf(r.target) || r.name || r.target)));
+  window.scrollTo({top:0, behavior:'smooth'});
+}
+window.editRule = editRule;
+
+async function toggleRule(id, en){
+  try{
+    const res = await api('/api/rules', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({id, action: en?'toggle_on':'toggle_off'})});
+    if(!res || !res.ok){ toast('操作失败：' + ((res && res.error) || '未知错误'), true); return; }
+    toast(en ? '规则已启用' : '规则已停用');
+  }catch(e){ toast('操作超时，请刷新后重试', true); }
+  await loadMeta();
+}
+window.toggleRule = toggleRule;
+
+async function delRule(id){
+  if(!confirm('确定删除这条规则？')) return;
+  try{
+    const res = await api('/api/rules', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({id, action:'delete'})});
+    if(!res || !res.ok){ toast('删除失败：' + ((res && res.error) || '未知错误'), true); return; }
+    toast('规则已删除');
+  }catch(e){ toast('操作超时，请刷新后重试', true); }
+  await loadMeta();
+}
+window.delRule = delRule;
+
+function onTypeChange(){
+  const t = $('#fType').value;
+  $('#fUser').classList.toggle('hidden', t !== 'user');
+  $('#fApp').classList.toggle('hidden', t !== 'app');
+  $('#fProg').classList.toggle('hidden', t !== 'program');
+  $('#proxyWrap').classList.toggle('hidden', t !== 'user');
+  $('#proxyWrap').style.display = t === 'user' ? 'flex' : 'none';
+  $('#targetKind').textContent = t === 'user' ? '（普通飞牛账号）' : (t === 'app' ? '（应用账号 / 系统服务通道）' : '（选择程序或通道）');
+  syncProgManual();
+}
+$('#fType').onchange = onTypeChange;
+$('#fProg').onchange = syncProgManual;
+
+function resetForm(){
+  $('#ruleForm').reset();
+  $('#fId').value = '';
+  $('#fOverKbps').value = 128;
+  $('#fProgManual').value = '';
+  renderProgramOptions();
+  onTypeChange();
+  $('#btnSave').disabled = false;
+  $('#btnSave').textContent = '保存并立即生效';
+}
+$('#btnReset').onclick = () => { resetForm(); renderFormHint(); };
+
+$('#ruleForm').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const type = $('#fType').value;
+  let target = '';
+  if(type === 'user'){
+    target = $('#fUser').value;
+  } else if(type === 'app'){
+    target = $('#fApp').value;
+  } else if($('#fProg').value === '__manual__'){
+    target = $('#fProgManual').value.trim();
+  } else {
+    target = $('#fProg').value;
+  }
+  if(!target){ toast('请先选择或填写要限制的目标', true); return; }
+  const rate = parseInt($('#fRate').value || '0', 10) || 0;
+  const quota = parseFloat($('#fQuota').value || '0') || 0;
+  if(rate <= 0 && quota <= 0){
+    toast('上传限速和月额度至少填一项，否则规则没有效果', true); return;
+  }
+  const body = {
+    id: $('#fId').value,
+    type, target,
+    up_kbps: rate,
+    quota_gb: quota,
+    over_action: $('#fOverAction').value,
+    over_kbps: parseInt($('#fOverKbps').value || '128', 10) || 128,
+    enabled: true,
+    include_proxy: type === 'user' && $('#fProxy').checked
+  };
+  const btn = $('#btnSave');
+  btn.disabled = true; btn.textContent = '正在保存…';
+  let res;
+  try{
+    res = await api('/api/rules', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+  }catch(e){
+    btn.disabled = false; btn.textContent = '保存并立即生效';
+    toast(e && e.name === 'AbortError' ? '保存超时：服务没有响应，请稍后重试' : ('保存失败：' + e), true);
+    return;
+  }
+  btn.disabled = false; btn.textContent = '保存并立即生效';
+  if(!res || typeof res !== 'object'){ toast('保存失败：服务返回异常', true); return; }
+  if(!res.ok){ toast('保存失败：' + (res.error || '未知错误'), true); return; }
+  const rr = res.rule || {};
+  const savedName = (type === 'user' || type === 'app') ? (rr.name || ('uid ' + rr.target)) : (progLabelOf(rr.target) || rr.name || rr.target);
+  resetForm();
+  if(res.warn){ toast(res.warn, true); }
+  toast('已保存并生效：' + savedName);
+  await loadMeta(true);
+};
+
+// ---------- realtime ----------
+async function loadRealtime(){
+  let d;
+  try{ d = await api('/api/realtime'); }catch(e){ return; }
+  if(!META){ loadMeta(true); }
+  $('#rtTotUp').textContent = fmtRate(d.total.up);
+  $('#rtTotDown').textContent = fmtRate(d.total.down);
+  const combined = [
+    ...(d.users||[]).map(u => Object.assign({}, u, {isSvc:false})),
+    ...(d.services||[]).map(s => Object.assign({}, s, {isSvc:true}))
+  ].sort((a,b) => (b.up+b.down) - (a.up+a.down));
+  $('#rtUsersN').textContent = combined.length;
+  $('#rtProgsN').textContent = (d.programs||[]).length;
+  const uRows = combined.map(u => {
+    const hasPx = (Number(u.proxy_up)||0) + (Number(u.proxy_down)||0) > 0;
+    const badge = u.isSvc ? ' <span class="badge blue">通道</span>' : (hasPx ? ' <span class="badge blue">含网页反代</span>' : '');
+    const sub = hasPx ? `<div class="subtag">网页 / 手机 App 反代：↑ ${fmtRate(u.proxy_up)} · ↓ ${fmtRate(u.proxy_down)}</div>` : '';
+    return `<tr><td><span class="acct-name">${esc(u.name)}</span>${badge} <span class="eff">${esc(u.role||'')}${u.uid>=0?' · uid '+u.uid:''}</span>${sub}</td><td class="num" style="color:var(--accent)">${fmtRate(u.up)}</td><td class="num" style="color:var(--accent2)">${fmtRate(u.down)}</td></tr>`;
+  }).join('');
+  $('#rtUsers').innerHTML = uRows;
+  $('#rtUsersEmpty').classList.toggle('hidden', !!uRows);
+  const pRows = (d.programs||[]).map(p => `<tr><td>${progCell(p.name, p.label)}</td><td class="num" style="color:var(--accent)">${fmtRate(p.up)}</td><td class="num" style="color:var(--accent2)">${fmtRate(p.down)}</td></tr>`).join('');
+  $('#rtProgs').innerHTML = pRows;
+  $('#rtProgsEmpty').classList.toggle('hidden', !!pRows);
+  const errs = (d.enforce && d.enforce.errors) || [];
+  $('#rtWarn').innerHTML = errs.length ? `<div class="alert err"><b>限速引擎提示：</b><ul>${errs.map(e=>`<li>${esc(e)}</li>`).join('')}</ul></div>` : '';
+}
+
+// ---------- usage ----------
+$$('[data-range]').forEach(b => b.onclick = () => {
+  CUR_RANGE = b.dataset.range;
+  $$('[data-range]').forEach(x => x.classList.toggle('on', x === b));
+  loadUsage();
+});
+
+async function loadUsage(){
+  let d;
+  try{ d = await api('/api/usage?range=' + encodeURIComponent(CUR_RANGE)); }catch(e){ return; }
+  if(!META){ try{ META = await api('/api/meta'); }catch(e){} }
+  $('#usageTotUp').textContent = fmtBytes(d.total.up);
+  $('#usageTotDown').textContent = fmtBytes(d.total.down);
+  const proxy = d.proxy || {};
+  const pxUp = Number(proxy.up)||0, pxDown = Number(proxy.down)||0, pxTotal = pxUp + pxDown;
+  const pxOwner = Number(proxy.owner_uid)||0;
+  $('#usageProxyTot').textContent = fmtBytes(pxTotal);
+  $('#usageProxySub').textContent = pxTotal > 0 ? `上传 ${fmtBytes(pxUp)} · 下载 ${fmtBytes(pxDown)}` : '该时段没有网页反代流量';
+  if(pxOwner > 0){
+    $('#usageProxyOwner').textContent = `已计入 ${proxy.owner_name || ('uid ' + pxOwner)}`;
+    $('#usageUsersTitle').textContent = '按账号用量';
+    $('#usageUsersHint').textContent = '网页 / 手机 App 经 Nginx 反向代理的流量统一计入所选归属账号（可在右侧卡片切换），列表带「含网页反代」标记';
+  } else {
+    $('#usageProxyOwner').textContent = '未归属';
+    $('#usageUsersTitle').textContent = '按账号 / 通道用量';
+    $('#usageUsersHint').textContent = '未检测到普通登录账号，反代流量单列为「网页服务通道」';
+  }
+  const f = new Date(d.from), t = new Date(d.to);
+  const fmtT = x => `${x.getMonth()+1}-${x.getDate()} ${String(x.getHours()).padStart(2,'0')}:${String(x.getMinutes()).padStart(2,'0')}`;
+  $('#usageRangeLabel').textContent = `${fmtT(f)} ~ ${fmtT(t)}`;
+  const combined = [
+    ...(d.users||[]).map(u => Object.assign({}, u, {isSvc:false})),
+    ...(d.services||[]).map(s => Object.assign({}, s, {isSvc:true}))
+  ].filter(x => x.up + x.down > 0).sort((a,b) => (b.up+b.down) - (a.up+a.down));
+  const maxU = Math.max(1, ...combined.map(u => Math.max(u.up, u.down)));
+  const totAll = Math.max(1, Number(d.total && d.total.up || 0) + Number(d.total && d.total.down || 0));
+  const uRows = combined.map(u => {
+    const tot = Number(u.up) + Number(u.down);
+    const pct = Math.min(100, Math.max(u.up,u.down)/maxU*100);
+    const share = Math.round(tot / totAll * 1000) / 10;
+    const hasPx = (Number(u.proxy_up)||0) + (Number(u.proxy_down)||0) > 0;
+    const badge = u.isSvc ? ' <span class="badge blue">通道</span>' : (hasPx ? ' <span class="badge blue">含网页反代</span>' : '');
+    const subtag = hasPx ? `<div class="subtag">其中网页反代：上传 ${fmtBytes(u.proxy_up)} · 下载 ${fmtBytes(u.proxy_down)}</div>` : '';
+    return `<tr><td><span class="acct-name">${esc(u.name)}</span>${badge} <span class="eff">${esc(u.role||roleOf(u.uid))} · uid ${u.uid}</span><div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div>${subtag}</td><td class="num" style="color:var(--accent)">${fmtBytes(u.up)}</td><td class="num" style="color:var(--accent2)">${fmtBytes(u.down)}</td><td class="num">${fmtBytes(tot)}<div class="eff">占 ${share}%</div></td></tr>`;
+  }).join('');
+  $('#usageUsers').innerHTML = uRows;
+  $('#usageUsersEmpty').classList.toggle('hidden', !!uRows);
+
+  const maxP = Math.max(1, ...(d.programs||[]).map(p => Math.max(p.up, p.down)));
+  const pRows = (d.programs||[]).filter(p => p.up+p.down > 0).map(p => {
+    const pct = Math.min(100, Math.max(p.up,p.down)/maxP*100);
+    return `<tr><td>${progCell(p.name, p.label)}<div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div></td><td class="num" style="color:var(--accent)">${fmtBytes(p.up)}</td><td class="num" style="color:var(--accent2)">${fmtBytes(p.down)}</td><td class="num">${fmtBytes(p.up+p.down)}</td></tr>`;
+  }).join('');
+  $('#usageProgs').innerHTML = pRows;
+  $('#usageProgsEmpty').classList.toggle('hidden', !!pRows);
+}
+
+// ---------- diag ----------
+async function loadDiag(){
+  $('#diagBox').textContent = '加载中…';
+  try{ $('#diagBox').textContent = await api('/api/diag'); }catch(e){ $('#diagBox').textContent = '加载失败: ' + e; }
+}
+$('#btnDiag').onclick = loadDiag;
+$('#btnCleanup').onclick = async () => {
+  if(!confirm('确定清除当前生效的限速/断网（tc、nft、cgroup）？')) return;
+  try{ await api('/api/cleanup', {method:'POST'}); toast('已清除当前限速'); }
+  catch(e){ toast('操作超时，请稍后重试', true); }
+  await loadDiag();
+};
+
+// ---------- boot ----------
+(async function(){
+  await loadMeta(true);
+  onTypeChange();
+  await loadRealtime();
+  setInterval(() => { if(CUR_TAB === 'rt') loadRealtime(); }, 2000);
+  setInterval(() => { if(CUR_TAB === 'usage') loadUsage(); }, 10000);
+  setInterval(() => { if(CUR_TAB === 'rules') loadMeta(false); }, 10000);
+})();
+</script>
+</body>
+</html>
