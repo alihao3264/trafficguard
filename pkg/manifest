@@ -1,0 +1,15 @@
+appname               = trafficguard
+version               = 1.3.5
+display_name          = 流量卫士
+desc                  = 流量卫士（TrafficGuard）按飞牛账号和程序统计上传/下载流量，支持对指定账号、应用账号或程序设置上传限速与月上传额度，超额自动降速或断网；网页/手机 App 经 Nginx 反向代理的流量可并入所选账号统计与额度，避免占满上传带宽影响家庭网络。
+source                = thirdparty
+platform              = x86
+maintainer            = alihao
+distributor           = alihao
+os_min_version        = 1.2.1200
+desktop_uidir         = ui
+desktop_applaunchname = trafficguard.Application
+service_port          = 39090
+checkport             = true
+ctl_stop              = true
+changelog             = 1. 用量统计新增「反代归属账号」下拉，可把网页/手机 App 经 Nginx 反代的流量归属到任意普通账号（默认主账号），用量、实时与额度规则同步生效；2. 修复多账号环境下反代流量未计入账号的问题；3. 界面提示与文案优化。
