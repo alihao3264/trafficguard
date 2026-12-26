@@ -1,0 +1,17 @@
+{
+    ".url": {
+        "trafficguard.Application": {
+            "title": "流量卫士",
+            "icon": "images/icon_{0}.png",
+            "type": "iframe",
+            "protocol": "",
+            "gatewayPrefix": "/app/trafficguard",
+            "gatewaySocket": "app.sock",
+            "url": "/app/trafficguard",
+            "allUsers": false,
+            "control": {
+                "accessPerm": "readonly"
+            }
+        }
+    }
+}
