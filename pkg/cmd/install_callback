@@ -1,0 +1,13 @@
+#!/bin/bash
+# 流量卫士：安装后自检（赋权 + 版本检查 + 生成环境诊断）
+set -u
+DEST="${TRIM_APPDEST:-/var/apps/${TRIM_APPNAME:-trafficguard}/target}"
+VAR="${TRIM_PKGVAR:-/var/apps/${TRIM_APPNAME:-trafficguard}/var}"
+BIN="$DEST/bin/trafficguard"
+mkdir -p "$VAR" 2>/dev/null || true
+chmod 755 "$BIN" 2>/dev/null || true
+if [ -x "$BIN" ]; then
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] installed: $("$BIN" -version 2>&1)" >> "$VAR/trafficguard.log" 2>/dev/null || true
+    "$BIN" -diag -data "$VAR" > "$VAR/install_diag.txt" 2>&1 || true
+fi
+exit 0

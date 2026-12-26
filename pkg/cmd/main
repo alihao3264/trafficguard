@@ -1,0 +1,129 @@
+#!/bin/bash
+# 流量卫士 TrafficGuard 服务控制：start / stop / status
+set -u
+
+PORT="${TRIM_SERVICE_PORT:-39090}"
+ADDR="127.0.0.1"
+VAR="${TRIM_PKGVAR:-/var/apps/${TRIM_APPNAME:-trafficguard}/var}"
+PIDFILE="$VAR/trafficguard.pid"
+LOG="$VAR/trafficguard.log"
+mkdir -p "$VAR" 2>/dev/null || true
+
+resolve_bin() {
+    local c
+    for c in \
+        "${TRIM_APPDEST:-}/bin/trafficguard" \
+        "$(dirname "$0")/../target/bin/trafficguard" \
+        "/var/apps/${TRIM_APPNAME:-trafficguard}/target/bin/trafficguard"; do
+        if [ -n "$c" ] && [ -x "$c" ]; then
+            printf '%s' "$c"
+            return 0
+        fi
+    done
+    return 1
+}
+
+is_running() {
+    [ -f "$PIDFILE" ] || return 1
+    local pid
+    pid=$(head -n 1 "$PIDFILE" 2>/dev/null | tr -d '[:space:]')
+    [ -n "$pid" ] || return 1
+    kill -0 "$pid" 2>/dev/null
+}
+
+# 用 bash 自带 /dev/tcp 探测 /api/health，且 pid 必须与刚拉起的进程一致
+service_ready() {
+    local resp=""
+    resp=$( {
+        exec 3<>"/dev/tcp/127.0.0.1/${PORT}" 2>/dev/null || exit 1
+        printf 'GET /api/health HTTP/1.0\r\nHost: 127.0.0.1:%s\r\n\r\n' "$PORT" >&3
+        while IFS= read -r -t 2 line <&3; do printf '%s\n' "$line"; done
+        exec 3>&-
+    } 2>/dev/null ) || return 1
+    case "$resp" in
+        *'"pid":'"$1"','*|*'"pid":'"$1"'}'*) return 0 ;;
+    esac
+    return 1
+}
+
+start() {
+    if is_running; then
+        echo "TrafficGuard already running (pid $(cat "$PIDFILE"))"
+        exit 0
+    fi
+    rm -f "$PIDFILE" 2>/dev/null || true
+
+    local BIN
+    BIN=$(resolve_bin) || BIN=""
+    if [ -z "$BIN" ]; then
+        echo "未找到可执行文件 bin/trafficguard（TRIM_APPDEST=${TRIM_APPDEST:-空}）" > "${TRIM_TEMP_LOGFILE:-/dev/null}" 2>/dev/null || true
+        exit 1
+    fi
+
+    local SOCK="${TRIM_APPDEST:-/var/apps/${TRIM_APPNAME:-trafficguard}/target}/app.sock"
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] starting $BIN on ${ADDR}:$PORT (data=$VAR, sock=$SOCK)" >> "$LOG"
+    local l0
+    l0=$(wc -l < "$LOG" 2>/dev/null || true)
+    [ -n "$l0" ] || l0=0
+
+    nohup "$BIN" -addr "$ADDR" -port "$PORT" -data "$VAR" -socket "$SOCK" >> "$LOG" 2>&1 &
+    echo $! > "$PIDFILE"
+
+    local pid t0
+    pid=$(head -n 1 "$PIDFILE" | tr -d '[:space:]')
+    t0=$SECONDS
+    while [ $((SECONDS - t0)) -lt 20 ]; do
+        sleep 0.5
+        is_running || break
+        if service_ready "$pid"; then
+            echo "TrafficGuard started (pid $pid)"
+            exit 0
+        fi
+    done
+
+    if is_running; then
+        echo "[$(date '+%Y-%m-%d %H:%M:%S')] 启动后 $((SECONDS - t0)) 秒内端口 $PORT 仍未就绪，停止本次启动 (pid $pid)" >> "$LOG"
+        kill "$pid" 2>/dev/null
+        sleep 1
+        kill -9 "$pid" 2>/dev/null
+        rm -f "$SOCK" 2>/dev/null || true
+    fi
+    {
+        echo "流量卫士启动失败，本次启动日志："
+        tail -n +"$((l0 + 1))" "$LOG" 2>/dev/null | tail -8
+    } > "${TRIM_TEMP_LOGFILE:-/dev/null}" 2>/dev/null || true
+    rm -f "$PIDFILE"
+    exit 1
+}
+
+stop() {
+    if is_running; then
+        local pid i=0
+        pid=$(head -n 1 "$PIDFILE" | tr -d '[:space:]')
+        kill -TERM "$pid" 2>/dev/null
+        while kill -0 "$pid" 2>/dev/null && [ $i -lt 15 ]; do
+            sleep 0.5
+            i=$((i + 1))
+        done
+        kill -9 "$pid" 2>/dev/null
+    fi
+    rm -f "$PIDFILE" "${TRIM_APPDEST:-}/app.sock" 2>/dev/null || true
+    echo "TrafficGuard stopped"
+    exit 0
+}
+
+case "${1:-}" in
+    start) start ;;
+    stop) stop ;;
+    status)
+        if is_running; then
+            exit 0
+        else
+            exit 3
+        fi
+        ;;
+    *)
+        echo "usage: $0 {start|stop|status}" > "${TRIM_TEMP_LOGFILE:-/dev/null}" 2>/dev/null || true
+        exit 1
+        ;;
+esac

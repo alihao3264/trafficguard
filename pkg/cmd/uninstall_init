@@ -1,0 +1,23 @@
+#!/bin/bash
+# 流量卫士：卸载前停止服务，并清理 tc / nftables / cgroup 残留
+set -u
+DEST="${TRIM_APPDEST:-/var/apps/${TRIM_APPNAME:-trafficguard}/target}"
+VAR="${TRIM_PKGVAR:-/var/apps/${TRIM_APPNAME:-trafficguard}/var}"
+BIN="$DEST/bin/trafficguard"
+PIDFILE="$VAR/trafficguard.pid"
+
+if [ -f "$PIDFILE" ]; then
+    PID=$(head -n 1 "$PIDFILE" 2>/dev/null | tr -d '[:space:]')
+    if [ -n "${PID:-}" ]; then
+        kill -TERM "$PID" 2>/dev/null
+        i=0
+        while kill -0 "$PID" 2>/dev/null && [ $i -lt 10 ]; do sleep 0.5; i=$((i+1)); done
+        kill -9 "$PID" 2>/dev/null
+    fi
+    rm -f "$PIDFILE"
+fi
+if [ -x "$BIN" ]; then
+    "$BIN" -cleanup >> "$VAR/trafficguard.log" 2>&1 || true
+fi
+rm -f "$DEST/app.sock" 2>/dev/null || true
+exit 0
