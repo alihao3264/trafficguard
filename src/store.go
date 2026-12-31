@@ -29,8 +29,11 @@ type Rule struct {
 }
 
 type Config struct {
-	Rules          []Rule `json:"rules"`
-	ProxyOwnerUID  int    `json:"proxy_owner_uid,omitempty"` // 网页反代流量归属账号（0=自动归主账号）
+	Rules              []Rule  `json:"rules"`
+	ProxyOwnerUID      int     `json:"proxy_owner_uid,omitempty"` // 网页反代流量归属账号（0=自动归主账号）
+	XunleiEnabled      bool    `json:"xunlei_enabled"`
+	XunleiUploadMbps   float64 `json:"xunlei_upload_mbps"`
+	XunleiDownloadMbps float64 `json:"xunlei_download_mbps"`
 }
 
 var (
@@ -41,17 +44,28 @@ var (
 func configPath() string { return filepath.Join(varDir, "config.json") }
 
 func loadConfig() {
+	c := Config{XunleiEnabled: true, XunleiUploadMbps: 8, XunleiDownloadMbps: 0}
 	b, err := os.ReadFile(configPath())
-	if err != nil {
-		return
+	if err == nil {
+		var raw map[string]json.RawMessage
+		_ = json.Unmarshal(b, &raw)
+		var loaded Config
+		if json.Unmarshal(b, &loaded) == nil {
+			c = loaded
+			// 从旧版升级（配置里还没有迅雷双向限速字段）时补齐默认值：启用，上传 8 Mbps，下载不限速
+			if raw != nil {
+				if _, ok := raw["xunlei_upload_mbps"]; !ok {
+					c.XunleiEnabled = true
+					c.XunleiUploadMbps = 8
+					c.XunleiDownloadMbps = 0
+				}
+			}
+		}
 	}
-	var c Config
-	if json.Unmarshal(b, &c) == nil {
-		cfgMu.Lock()
-		cfg = c
-		cfgMu.Unlock()
-		proxyOwnerOverride.Store(int64(c.ProxyOwnerUID))
-	}
+	cfgMu.Lock()
+	cfg = c
+	cfgMu.Unlock()
+	proxyOwnerOverride.Store(int64(c.ProxyOwnerUID))
 }
 
 // saveConfigLocked 持久化配置。调用方必须已持有 cfgMu 写锁（本函数内部不得再加锁，

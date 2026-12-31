@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const appVersion = "1.3.5"
+const appVersion = "1.4.1"
 const gatewayPrefix = "/app/trafficguard"
 
 //go:embed web/index.html
@@ -46,7 +46,7 @@ func main() {
 	flagVar := flag.String("var", "", "data dir")
 	flagData := flag.String("data", "", "data dir (alias)")
 	flagAddr := flag.String("addr", "127.0.0.1", "listen address")
-	flagPort := flag.Int("port", 39090, "listen port")
+	flagPort := flag.Int("port", 39091, "listen port")
 	flagSock := flag.String("socket", "", "unix socket path for fnOS gateway")
 	flag.StringVar(&ifaceName, "iface", "", "capture interface")
 	flag.Parse()
@@ -127,22 +127,11 @@ func main() {
 			sig := rulesSignature(effs)
 			changed := sig != lastApplySig
 			enforceMu.Unlock()
-			if changed || now.Sub(lastOn) > 30*time.Second {
-				applyEnforcement(effs, ifaceName)
-				enforceMu.Lock()
-				lastApplySig = sig
-				if len(cgErrs) > 0 {
-					seen := map[string]bool{}
-					for _, e := range lastApplyErrs {
-						seen[e] = true
-					}
-					for _, e := range cgErrs {
-						if !seen[e] {
-							lastApplyErrs = append(lastApplyErrs, e)
-						}
-					}
-				}
-				enforceMu.Unlock()
+			xcfg := xunleiCfgSnapshot()
+			needHealth := xunleiExpectedActive(xcfg) && detectXunleiUID() > 0 &&
+				!xunleiHealthyFor(xcfg, inspectXunleiKernel(ifaceName), ifaceName)
+			if changed || needHealth || now.Sub(lastOn) > 30*time.Second {
+				applyEffsNow(effs, cgErrs)
 				lastOn = now
 			}
 			time.Sleep(3 * time.Second)
@@ -200,6 +189,33 @@ func main() {
 	os.Exit(0)
 }
 
+// applyEffsNow 先应用限速，再合并 cgroup 同步错误并记录签名。
+func applyEffsNow(effs []EffRule, cgErrs []string) {
+	sig := rulesSignature(effs)
+	applyEnforcement(effs, ifaceName)
+	enforceMu.Lock()
+	lastApplySig = sig
+	if len(cgErrs) > 0 {
+		seen := map[string]bool{}
+		for _, e := range lastApplyErrs {
+			seen[e] = true
+		}
+		for _, e := range cgErrs {
+			if !seen[e] {
+				lastApplyErrs = append(lastApplyErrs, e)
+			}
+		}
+	}
+	enforceMu.Unlock()
+}
+
+// applyAllNow 立即重算规则并应用（配置变更后用于即时生效）。
+func applyAllNow() {
+	effs := evaluateRules(time.Now())
+	cgErrs := syncProgramCgroups(effs)
+	applyEffsNow(effs, cgErrs)
+}
+
 // requireAdmin 只信任飞牛统一网关透传的身份 Header（X-Trim-Userid / X-Trim-Isadmin / X-Trim-Username）。
 // 本应用涉及全机流量数据与网络限速，属于管理员级功能：非管理员一律拒绝。
 func requireAdmin(next http.Handler) http.Handler {
@@ -212,7 +228,7 @@ func requireAdmin(next http.Handler) http.Handler {
 			if r.URL.Path == "/" || r.URL.Path == "/index.html" {
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
 				w.WriteHeader(403)
-				_, _ = w.Write([]byte(`<!DOCTYPE html><html lang="zh-CN"><meta charset="utf-8"><title>无权限 · 流量卫士</title><body style="background:#0f1519;color:#e6edf1;font:14px/1.7 -apple-system,'Microsoft YaHei',sans-serif;padding:48px"><h2>需要管理员权限</h2><p>流量卫士可以查看整台设备的网络流量并调整限速规则，仅对飞牛管理员开放。</p><p>请使用管理员账号登录飞牛后，从「应用中心 → 流量卫士」进入。</p></body></html>`))
+				_, _ = w.Write([]byte(`<!DOCTYPE html><html lang="zh-CN"><meta charset="utf-8"><title>无权限 · 流量卫士</title><body style="background:#f3f6fb;color:#182230;font:14px/1.7 -apple-system,'Microsoft YaHei',sans-serif;padding:48px"><h2>需要管理员权限</h2><p>流量卫士可以查看整台设备的网络流量并调整限速规则，仅对飞牛管理员开放。</p><p>请使用管理员账号登录飞牛后，从「应用中心 → 流量卫士」进入。</p></body></html>`))
 				return
 			}
 			writeJSON(w, 403, map[string]interface{}{"ok": false, "error": "仅飞牛管理员可使用该功能"})
@@ -231,6 +247,10 @@ func newMux() *http.ServeMux {
 	mux.HandleFunc("/api/usage", handleUsage)
 	mux.HandleFunc("/api/rules", handleRules)
 	mux.HandleFunc("/api/proxy_owner", handleProxyOwner)
+	mux.HandleFunc("/api/xunlei/status", handleXunleiStatus)
+	mux.HandleFunc("/api/xunlei/config", handleXunleiConfig)
+	mux.HandleFunc("/api/xunlei/disable", handleXunleiDisable)
+	mux.HandleFunc("/api/xunlei/reapply", handleXunleiReapply)
 	mux.HandleFunc("/api/diag", handleDiag)
 	mux.HandleFunc("/api/cleanup", handleCleanup)
 	return mux
@@ -921,13 +941,7 @@ func handleRules(w http.ResponseWriter, r *http.Request) {
 	// trigger immediate enforcement
 	go func() {
 		time.Sleep(100 * time.Millisecond)
-		effs := evaluateRules(time.Now())
-		_ = syncProgramCgroups(effs)
-		sig := rulesSignature(effs)
-		applyEnforcement(effs, ifaceName)
-		enforceMu.Lock()
-		lastApplySig = sig
-		enforceMu.Unlock()
+		applyAllNow()
 	}()
 	resp := map[string]interface{}{"ok": true, "rule": rule}
 	if warn != "" {

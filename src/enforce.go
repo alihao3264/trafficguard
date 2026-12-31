@@ -54,10 +54,29 @@ func fileExists(p string) bool {
 	return err == nil
 }
 
+func resolveTool(name string) string {
+	if strings.Contains(name, "/") {
+		if _, err := os.Stat(name); err == nil {
+			return name
+		}
+		return name
+	}
+	if p, err := exec.LookPath(name); err == nil {
+		return p
+	}
+	for _, dir := range []string{"/usr/sbin", "/sbin", "/usr/bin", "/bin"} {
+		p := filepath.Join(dir, name)
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return p
+		}
+	}
+	return name
+}
+
 func runCmd(timeout time.Duration, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	c := exec.CommandContext(ctx, name, args...)
+	c := exec.CommandContext(ctx, resolveTool(name), args...)
 	var buf bytes.Buffer
 	c.Stdout = &buf
 	c.Stderr = &buf
@@ -70,6 +89,18 @@ func runCmd(timeout time.Duration, name string, args ...string) (string, error) 
 }
 
 func detectIface() string {
+	if out, err := runCmd(5*time.Second, "ip", "-o", "route", "show", "default"); err == nil {
+		for _, line := range strings.Split(out, "\n") {
+			f := strings.Fields(line)
+			for i := 0; i+1 < len(f); i++ {
+				if f[i] == "dev" {
+					if st, err := os.Stat(filepath.Join("/sys/class/net", f[i+1])); err == nil && st.IsDir() {
+						return f[i+1]
+					}
+				}
+			}
+		}
+	}
 	b, err := os.ReadFile("/proc/net/route")
 	if err != nil {
 		return ""
@@ -91,16 +122,17 @@ func cgroupV2Enabled() bool {
 	return fileExists("/sys/fs/cgroup/cgroup.controllers")
 }
 
-func markFor(idx int) int { return 100 + idx }
+// markFor 为普通账号/程序规则分配 fw mark；从 200 起步，避开迅雷专用限速保留的 100（0x64）。
+func markFor(idx int) int { return 200 + idx }
 
-// buildNftScript creates the full nftables script for effective rules
-func buildNftScript(effs []EffRule) string {
+// buildNftScript creates the full nftables script for effective rules + 迅雷专用双向限速。
+func buildNftScript(effs []EffRule, xuid int, xActive, xUp, xDown bool) string {
 	var sb strings.Builder
 	sb.WriteString("table inet trafficguard\n")
 	sb.WriteString("delete table inet trafficguard\n")
 	sb.WriteString("table inet trafficguard {\n")
 	sb.WriteString("  chain out {\n")
-	sb.WriteString("    type filter hook output priority -150; policy accept;\n")
+	sb.WriteString("    type filter hook output priority mangle; policy accept;\n")
 	for _, e := range effs {
 		switch e.Rule.Type {
 		case "user":
@@ -145,8 +177,80 @@ func buildNftScript(effs []EffRule) string {
 			}
 		}
 	}
+	// 迅雷专用双向限速规则放最后并用 accept 终止后续规则，确保迅雷由专用通道统一限速。
+	if xActive && xuid > 0 {
+		parts := []string{"meta", "skuid", strconv.Itoa(xuid)}
+		if xDown {
+			parts = append(parts, "ct", "mark", "set", xlMarkHex)
+		}
+		if xUp {
+			parts = append(parts, "meta", "mark", "set", xlMarkHex)
+		}
+		parts = append(parts, "accept")
+		sb.WriteString("    " + strings.Join(parts, " ") + "\n")
+	}
 	sb.WriteString("  }\n}\n")
 	return sb.String()
+}
+
+// filterEffsForXunlei 当迅雷专用限速生效时，屏蔽与迅雷 uid 冲突的旧规则，避免两套规则互相覆盖。
+func filterEffsForXunlei(effs []EffRule, xuid int, xActive bool) []EffRule {
+	if !xActive || xuid <= 0 {
+		return effs
+	}
+	out := make([]EffRule, 0, len(effs))
+	for _, e := range effs {
+		if e.Rule.Type == "app" {
+			if t, err := strconv.Atoi(e.Rule.Target); err == nil && t == xuid {
+				continue
+			}
+		}
+		if e.Rule.Type == "program" && programFallbackUID(e.Rule.Target) == xuid {
+			continue
+		}
+		out = append(out, e)
+	}
+	for i := range out {
+		out[i].Index = i
+	}
+	return out
+}
+
+func setupRootHTB(iface string) error {
+	args := []string{"qdisc", "replace", "dev", iface, "root", "handle", "1:", "htb", "default", "9999", "r2q", "10"}
+	if out, err := runCmd(8*time.Second, "tc", args...); err != nil {
+		// 某些内核状态下 replace 报 EOPNOTSUPP，退化为 delete + add
+		_, _ = runCmd(8*time.Second, "tc", "qdisc", "del", "dev", iface, "root")
+		addArgs := []string{"qdisc", "add", "dev", iface, "root", "handle", "1:", "htb", "default", "9999", "r2q", "10"}
+		if out2, err2 := runCmd(8*time.Second, "tc", addArgs...); err2 != nil {
+			return fmt.Errorf("tc qdisc 失败: %v %s / %v %s", err, out, err2, out2)
+		}
+	}
+	for _, cls := range []string{"1:1", "1:9999"} {
+		if out, err := runCmd(8*time.Second, "tc", "class", "replace", "dev", iface, "parent", "1:", "classid", cls, "htb", "rate", "1Gbit", "ceil", "1Gbit"); err != nil {
+			return fmt.Errorf("tc class %s 失败: %v %s", cls, err, out)
+		}
+	}
+	return nil
+}
+
+func addUploadClassAndFilter(iface string, classid, handle, rate, burst string, pref int) error {
+	args := []string{"class", "replace", "dev", iface, "parent", "1:1", "classid", classid, "htb", "rate", rate, "ceil", rate}
+	if burst != "" {
+		args = append(args, "burst", burst, "cburst", burst)
+	}
+	if out, err := runCmd(8*time.Second, "tc", args...); err != nil {
+		return fmt.Errorf("tc class %s 失败: %v %s", classid, err, out)
+	}
+	flowid := classid
+	for i, proto := range []string{"ip", "ipv6"} {
+		p := pref + i
+		fargs := []string{"filter", "add", "dev", iface, "parent", "1:", "protocol", proto, "pref", strconv.Itoa(p), "handle", handle, "fw", "flowid", flowid}
+		if out, err := runCmd(8*time.Second, "tc", fargs...); err != nil {
+			return fmt.Errorf("tc filter(%s) 失败: %v %s", proto, err, out)
+		}
+	}
+	return nil
 }
 
 func applyEnforcement(effs []EffRule, iface string) {
@@ -156,14 +260,30 @@ func applyEnforcement(effs []EffRule, iface string) {
 	var errs []string
 	addErr := func(msg string) { errs = append(errs, msg) }
 
+	xcfg := xunleiCfgSnapshot()
+	xuid := detectXunleiUID()
+	xUpK := mbpsToKbit(xcfg.UploadMbps)
+	xDownK := mbpsToKbit(xcfg.DownloadMbps)
+	xWanted := xunleiExpectedActive(xcfg)
+	if xWanted {
+		if iface == "" {
+			addErr("未检测到默认路由网卡，迅雷限速无法生效")
+		}
+		if xuid <= 0 {
+			addErr("未检测到迅雷应用账号（xunlei-app），请确认迅雷应用已安装")
+		}
+	}
+	xActive := xWanted && iface != "" && xuid > 0
+	filtered := filterEffsForXunlei(effs, xuid, xActive)
+
 	// ---------- nftables ----------
 	if binNft == "" {
-		if len(effs) > 0 {
+		if len(filtered) > 0 || xActive {
 			addErr("未找到 nft 命令，限速启用失败（仅统计）")
 		}
 	} else {
-		script := buildNftScript(effs)
-		if len(effs) == 0 {
+		script := buildNftScript(filtered, xuid, xActive, xUpK > 0, xDownK > 0)
+		if len(filtered) == 0 && !xActive {
 			// 没有生效规则时只删除表，不保留空壳
 			script = "table inet trafficguard\ndelete table inet trafficguard\n"
 		}
@@ -177,7 +297,6 @@ func applyEnforcement(effs []EffRule, iface string) {
 		cancel()
 		if err != nil {
 			addErr("nft 执行失败: " + err.Error() + " :: " + strings.TrimSpace(buf.String()))
-			// try legacy command fallback
 			if binSh != "" {
 				_, _ = runCmd(8*time.Second, binSh, "-c", "nft flush table inet trafficguard 2>/dev/null; nft delete table inet trafficguard 2>/dev/null")
 			}
@@ -186,70 +305,60 @@ func applyEnforcement(effs []EffRule, iface string) {
 
 	// ---------- tc ----------
 	if binTc == "" {
-		if len(effs) > 0 {
+		if len(filtered) > 0 || xActive {
 			addErr("未找到 tc 命令，上传限速启用失败（仅统计）")
 		}
 	} else if iface == "" {
-		if len(effs) > 0 {
+		if len(filtered) > 0 || xActive {
 			addErr("未找到默认路由网卡，无法限速")
 		}
+	} else if len(filtered) == 0 && !xActive {
+		_, _ = runCmd(8*time.Second, binTc, "qdisc", "del", "dev", iface, "root")
+		cleanupXunleiDownload(iface)
 	} else {
-		if len(effs) == 0 {
-			_, _ = runCmd(8*time.Second, binTc, "qdisc", "del", "dev", iface, "root")
+		rootOK := true
+		if err := setupRootHTB(iface); err != nil {
+			addErr(err.Error())
+			rootOK = false
+		}
+		if rootOK {
+			// 迅雷上传专用通道 class 1:100 + fw mark 0x64
+			if xActive && xUpK > 0 {
+				rate := fmt.Sprintf("%dkbit", xUpK)
+				burst := burstForXunlei(xUpK)
+				if err := addUploadClassAndFilter(iface, "1:100", xlMarkHex, rate, burst, 10); err != nil {
+					addErr("迅雷上传限速: " + err.Error())
+				}
+			}
+			// 普通账号 / 应用账号 / 程序规则
+			for _, e := range filtered {
+				if e.RateKbps <= 0 {
+					continue
+				}
+				mark := markFor(e.Index)
+				classid := fmt.Sprintf("1:%d", mark)
+				rate := fmt.Sprintf("%dkbit", e.RateKbps)
+				handle := fmt.Sprintf("0x%x", mark)
+				if err := addUploadClassAndFilter(iface, classid, handle, rate, "64k", 20+e.Index*2); err != nil {
+					addErr(fmt.Sprintf("规则「%s」: %v", e.Rule.Name, err))
+				}
+			}
+		}
+		// 迅雷下载专用通道：conntrack mark + ifb 入站整形
+		if xActive && xDownK > 0 {
+			cleanupXunleiDownload(iface)
+			if err := applyXunleiDownload(iface, xDownK); err != nil {
+				addErr("迅雷下载限速: " + err.Error())
+				cleanupXunleiDownload(iface)
+			}
 		} else {
-			steps := [][]string{
-				{"qdisc", "replace", "dev", iface, "root", "handle", "1:", "htb", "default", "9999", "r2q", "10"},
-				{"class", "replace", "dev", iface, "parent", "1:", "classid", "1:1", "htb", "rate", "1000mbit", "ceil", "1000mbit"},
-				{"class", "replace", "dev", iface, "parent", "1:1", "classid", "1:9999", "htb", "rate", "1000mbit", "ceil", "1000mbit"},
-			}
-			fail := false
-			for _, a := range steps {
-				if out, err := runCmd(8*time.Second, binTc, a...); err != nil {
-					if a[1] == "replace" && strings.Contains(a[0], "qdisc") {
-						// 某些内核状态（默认 mq 被重建后）replace 会报 EOPNOTSUPP，退化为 delete + add
-						_, _ = runCmd(8*time.Second, binTc, "qdisc", "del", "dev", iface, "root")
-						addArgs := []string{"qdisc", "add", "dev", iface, "root", "handle", "1:", "htb", "default", "9999", "r2q", "10"}
-						if out2, err2 := runCmd(8*time.Second, binTc, addArgs...); err2 == nil {
-							continue
-						} else {
-							addErr("tc qdisc add 失败: " + err2.Error() + " " + out2)
-						}
-					}
-					addErr("tc " + strings.Join(a, " ") + " 失败: " + err.Error() + " " + out)
-					fail = true
-					break
-				}
-			}
-			if !fail {
-				for _, e := range effs {
-					if e.RateKbps <= 0 {
-						continue
-					}
-					cls := strconv.Itoa(markFor(e.Index))
-					rate := strconv.Itoa(e.RateKbps) + "kbit"
-					a := []string{"class", "replace", "dev", iface, "parent", "1:1", "classid", "1:" + cls, "htb", "rate", rate, "ceil", rate, "burst", "64k", "cburst", "64k"}
-					if out, err := runCmd(8*time.Second, binTc, a...); err != nil {
-						addErr("tc class 失败: " + err.Error() + " " + out)
-						continue
-					}
-					handle := strconv.Itoa(markFor(e.Index))
-					for _, pf := range [][2]string{{"ip", "10"}, {"ipv6", "11"}} {
-						proto, prio := pf[0], pf[1]
-						a := []string{"filter", "add", "dev", iface, "parent", "1:", "protocol", proto, "prio", prio, "handle", handle, "fw", "flowid", "1:" + cls}
-						if out, err := runCmd(8*time.Second, binTc, a...); err != nil {
-							a2 := []string{"filter", "add", "dev", iface, "parent", "1:", "protocol", proto, "prio", prio, "handle", fmt.Sprintf("0x%x", markFor(e.Index)), "fw", "flowid", "1:" + cls}
-							if out2, err2 := runCmd(8*time.Second, binTc, a2...); err2 != nil {
-								addErr("tc filter(" + proto + ") 失败: " + err.Error() + " " + out + " / " + err2.Error() + " " + out2)
-							}
-						}
-					}
-				}
-			}
+			cleanupXunleiDownload(iface)
 		}
 	}
 
 	lastApplyAt = time.Now()
 	lastApplyErrs = errs
+	resetXunleiSpeedSample()
 }
 
 // ---------- cgroup sync for program rules ----------
@@ -388,9 +497,10 @@ func syncProgramCgroups(effs []EffRule) []string {
 	return errs
 }
 
-// cleanupAll removes tc qdisc, nft table and cgroups
+// cleanupAll removes tc qdisc, nft table, ifb/ingress redirect and cgroups
 func cleanupAll() {
 	iface := detectIface()
+	cleanupXunleiDownload(iface)
 	if binTc != "" && iface != "" {
 		_, _ = runCmd(8*time.Second, binTc, "qdisc", "del", "dev", iface, "root")
 	}
@@ -401,6 +511,7 @@ func cleanupAll() {
 		_ = c.Run()
 		cancel()
 	}
+	resetXunleiSpeedSample()
 	if ents, err := os.ReadDir("/sys/fs/cgroup"); err == nil {
 		for _, de := range ents {
 			name := de.Name()
@@ -422,6 +533,8 @@ func cleanupAll() {
 
 func rulesSignature(effs []EffRule) string {
 	var sb strings.Builder
+	xc := xunleiCfgSnapshot()
+	sb.WriteString(fmt.Sprintf("xl:%v:%.2f:%.2f:%d:%s;", xc.Enabled, xc.UploadMbps, xc.DownloadMbps, detectXunleiUID(), ifaceName))
 	for _, e := range effs {
 		sb.WriteString(fmt.Sprintf("%s:%s:%d:%v:%d:%v:%s;", e.Rule.ID, e.Rule.Type, e.RateKbps, e.Blocked, e.Index, ruleIncludesProxy(e.Rule), e.Rule.Target))
 	}
@@ -483,6 +596,22 @@ func buildDiag() string {
 		if o, e := runCmd(5*time.Second, binTc, "qdisc", "show", "dev", iface); e == nil {
 			w("\n-- tc qdisc show %s\n%s", iface, o)
 		}
+		if o, e := runCmd(5*time.Second, binTc, "class", "show", "dev", iface); e == nil {
+			w("\n-- tc class show %s\n%s", iface, o)
+		}
+		if o, e := runCmd(5*time.Second, binTc, "filter", "show", "dev", iface, "ingress"); e == nil {
+			w("\n-- tc ingress filters %s\n%s", iface, o)
+		}
+	}
+	if o, e := runCmd(5*time.Second, "ip", "link", "show", "dev", xlIfbName); e == nil {
+		w("\n-- ifb %s\n%s", xlIfbName, o)
+		if co, ce := runCmd(5*time.Second, "tc", "class", "show", "dev", xlIfbName); ce == nil {
+			w("-- tc class show %s\n%s", xlIfbName, co)
+		}
+	}
+	{
+		xc := xunleiCfgSnapshot()
+		w("\n-- xunlei limiter config: enabled=%v upload=%.2fMbps download=%.2fMbps uid=%d", xc.Enabled, xc.UploadMbps, xc.DownloadMbps, detectXunleiUID())
 	}
 	if binNft != "" {
 		if o, e := runCmd(5*time.Second, binNft, "list", "table", "inet", "trafficguard"); e == nil {
